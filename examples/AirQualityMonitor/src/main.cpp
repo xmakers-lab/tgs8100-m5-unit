@@ -1,10 +1,11 @@
 #include <M5Unified.h>
 
-// M5Stack Core2 Port Aに接続
-// PULSE: ヒーター駆動パルス入力 -> G33
-// OUT  : センサー出力(アナログ電圧) -> G32 (ADC1_CH4)
-const int PULSE_PIN = 33;
-const int OUT_PIN = 32;
+// M5Stack CoreS3 の Port A(赤いGrove)に接続する
+// PULSE: ヒーター駆動パルス入力 -> port_a_pin2 (CoreS3: G2, Grove黄)
+// OUT  : センサー出力(アナログ電圧) -> port_a_pin1 (CoreS3: G1, Grove白)
+// ※ Core2 の Port A は本体側のプルアップでOUTが読めず、Basic の Port A はADC非対応のため、非対応
+int PULSE_PIN = -1;
+int OUT_PIN = -1;
 
 const unsigned long SAMPLE_INTERVAL_MS = 1000;
 // 基準値(Baseline)算出のための平均化時間。データシート上は絶対濃度較正は前提とせず、
@@ -19,7 +20,7 @@ const int SCREEN_W = 320;
 const int SCREEN_H = 240;
 const int MARGIN_X = 12;
 
-const int HERO_Y = 20;
+const int HERO_Y = 12;
 const int STATUS_Y = 64;
 const int DIVIDER1_Y = 86;
 const int CHIP_Y = 94;
@@ -64,10 +65,9 @@ uint16_t blend(uint8_t r0, uint8_t g0, uint8_t b0, uint8_t r1, uint8_t g1, uint8
 float measureRs() {
   digitalWrite(PULSE_PIN, HIGH);
   delay(2);
-  int raw = analogRead(OUT_PIN);
+  float voltage = analogReadMilliVolts(OUT_PIN) / 1000.0f; // チップ個体のADC校正値を使う
   digitalWrite(PULSE_PIN, LOW);
 
-  float voltage = raw / 4095.0f * 3.3f;
   // Rs[kΩ] = (Vc - Vout) / Vout * RL (マニュアル記載: Vc=3.0V, RL=10kΩ)
   return (3.0f - voltage) / voltage * 10.0f;
 }
@@ -89,45 +89,45 @@ void pushHistory(int pct) {
 
 void drawHeader() {
   canvas.fillCircle(6, 10, 3, colorLine);
-  canvas.setTextSize(1);
+  canvas.setFont(&fonts::DejaVu9);
   canvas.setTextColor(colorMuted, colorSurface);
-  canvas.setCursor(14, 6);
+  canvas.setCursor(14, 3);
   canvas.print("TGS8100  /  AIR QUALITY INDEX");
 }
 
 // 上向き=基準より汚染(serious)、下向き=基準より清浄(good)を示すアイコン。色だけに依存しないようテキストを併記する
 void drawStatus(int pct) {
-  canvas.setTextSize(2);
+  canvas.setFont(&fonts::DejaVu12);
   int cx = MARGIN_X + 5;
   int cy = STATUS_Y + 8;
 
   if (pct > 100) {
     canvas.fillTriangle(cx, cy - 6, cx - 6, cy + 6, cx + 6, cy + 6, colorSerious);
     canvas.setTextColor(colorSecondary, colorSurface);
-    canvas.setCursor(MARGIN_X + 20, STATUS_Y);
+    canvas.setCursor(MARGIN_X + 20, STATUS_Y - 1);
     canvas.printf("%d%% above baseline", pct - 100);
   } else if (pct < 100) {
     canvas.fillTriangle(cx, cy + 6, cx - 6, cy - 6, cx + 6, cy - 6, colorGood);
     canvas.setTextColor(colorSecondary, colorSurface);
-    canvas.setCursor(MARGIN_X + 20, STATUS_Y);
+    canvas.setCursor(MARGIN_X + 20, STATUS_Y - 1);
     canvas.printf("%d%% below baseline", 100 - pct);
   } else {
     canvas.fillRect(cx - 6, cy - 2, 12, 4, colorMuted);
     canvas.setTextColor(colorSecondary, colorSurface);
-    canvas.setCursor(MARGIN_X + 20, STATUS_Y);
+    canvas.setCursor(MARGIN_X + 20, STATUS_Y - 1);
     canvas.print("same as baseline");
   }
 }
 
 void drawChip(int x, const char* label, const char* value) {
   canvas.fillRoundRect(x, CHIP_Y, CHIP_W, CHIP_H, 6, colorCard);
-  canvas.setTextSize(1);
+  canvas.setFont(&fonts::DejaVu9);
   canvas.setTextColor(colorMuted, colorCard);
-  canvas.setCursor(x + 8, CHIP_Y + 5);
+  canvas.setCursor(x + 8, CHIP_Y + 1);
   canvas.print(label);
-  canvas.setTextSize(2);
+  canvas.setFont(&fonts::DejaVu12);
   canvas.setTextColor(colorPrimary, colorCard);
-  canvas.setCursor(x + 8, CHIP_Y + 14);
+  canvas.setCursor(x + 8, CHIP_Y + 11);
   canvas.print(value);
 }
 
@@ -137,11 +137,11 @@ void drawGraph() {
 
   // 縦軸目盛(50/100/150/200%)。100%は基準線として強調
   const int ticks[] = {50, 100, 150, 200};
-  canvas.setTextSize(1);
+  canvas.setFont(&fonts::DejaVu9);
   for (int t : ticks) {
     int y = pctToY(t);
     canvas.setTextColor(colorMuted, colorSurface);
-    canvas.setCursor(GRAPH_X - 32, y - 3);
+    canvas.setCursor(GRAPH_X - 30, y - 6);
     canvas.printf("%3d", t);
 
     if (t == 100) {
@@ -181,7 +181,7 @@ void drawGraph() {
   canvas.setTextColor(colorMuted, colorSurface);
   canvas.setCursor(GRAPH_X, TIME_LABEL_Y);
   canvas.printf("-%dm%02ds", spanSec / 60, spanSec % 60);
-  canvas.setCursor(GRAPH_X + GRAPH_W - 18, TIME_LABEL_Y);
+  canvas.setCursor(GRAPH_X + GRAPH_W - canvas.textWidth("now"), TIME_LABEL_Y);
   canvas.print("now");
 }
 
@@ -189,12 +189,12 @@ void drawWarmupScreen(unsigned long elapsedSec, unsigned long totalSec, float rs
   canvas.fillSprite(colorSurface);
   drawHeader();
 
-  canvas.setTextSize(2);
+  canvas.setFont(&fonts::DejaVu18);
   canvas.setTextColor(colorPrimary, colorSurface);
-  canvas.setCursor(MARGIN_X, 40);
+  canvas.setCursor(MARGIN_X, 36);
   canvas.println("Calculating baseline");
 
-  canvas.setTextSize(1);
+  canvas.setFont(&fonts::DejaVu12);
   canvas.setTextColor(colorSecondary, colorSurface);
   canvas.setCursor(MARGIN_X, 66);
   canvas.printf("Rs: %.2f kOhm   (%lu / %lu sec)", rs, elapsedSec, totalSec);
@@ -211,8 +211,11 @@ void drawWarmupScreen(unsigned long elapsedSec, unsigned long totalSec, float rs
 
 void setup() {
   auto cfg = M5.config();
+  cfg.serial_baudrate = 115200; // Serial出力を有効化(既定は0で無効)
   M5.begin(cfg);
 
+  PULSE_PIN = M5.getPin(m5::pin_name_t::port_a_pin2);
+  OUT_PIN = M5.getPin(m5::pin_name_t::port_a_pin1);
   pinMode(PULSE_PIN, OUTPUT);
   digitalWrite(PULSE_PIN, LOW);
 
@@ -262,7 +265,7 @@ void loop() {
   canvas.fillSprite(colorSurface);
   drawHeader();
 
-  canvas.setTextSize(5);
+  canvas.setFont(&fonts::DejaVu40);
   canvas.setTextColor(colorPrimary, colorSurface);
   canvas.setCursor(MARGIN_X, HERO_Y);
   canvas.printf("%d%%", pct);
@@ -278,9 +281,9 @@ void loop() {
   drawChip(SCREEN_W - MARGIN_X - CHIP_W, "CURRENT", currentStr);
 
   canvas.drawFastHLine(MARGIN_X, DIVIDER2_Y, SCREEN_W - MARGIN_X * 2, colorGrid);
-  canvas.setTextSize(1);
+  canvas.setFont(&fonts::DejaVu9);
   canvas.setTextColor(colorMuted, colorSurface);
-  canvas.setCursor(MARGIN_X, CAPTION_Y);
+  canvas.setCursor(MARGIN_X, CAPTION_Y - 1);
   canvas.print("AIR QUALITY TREND (vs 100% baseline)");
 
   drawGraph();

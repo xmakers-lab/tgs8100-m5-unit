@@ -24,30 +24,37 @@ TGS8100はフィガロ技研製のMEMS半導体式ガスセンサーで、エタ
 - TGS8100（AE-TGS8100モジュール）搭載、MEMS半導体式でVOC全般を検知
 - Grove接続・GPIO直結（PULSE出力＋OUTアナログ入力）、I2C ADCや外部LDOが不要
 - 低消費電力（センサー単体15mW）
-- M5Stack Core2で動作確認済み、サンプルコード同梱
+- M5Stack CoreS3で動作確認済み、サンプルコード同梱
 
 ---
 
 ## 必要なもの
 
-- M5Stack本体（Core2）
+- M5Stack CoreS3（本体）
 - 本モジュール（TGS8100搭載においセンサユニット）
 
 ---
 
 ## 接続方法
 
-M5Stack Core2のPort Aに接続して使用します。
+M5Stack CoreS3のPort A（赤いGrove）に接続して使用します。
 
-| AE-TGS8100ピン | 信号 | Core2ピン |
+| AE-TGS8100ピン | 信号 | CoreS3ピン |
 | --- | --- | --- |
-| 1: VDD | 電源+ | Port A 3.3V/5V |
+| 1: VDD | 電源+ | Port A 5V |
 | 2: GND | 電源− | Port A GND |
-| 3: PULSE | パルス入力 | G33（デジタル出力） |
-| 4: OUT | アナログ出力 | G32（アナログ入力、ADC1_CH4） |
+| 3: PULSE | パルス入力 | G2（デジタル出力、Grove黄） |
+| 4: OUT | アナログ出力 | G1（アナログ入力、Grove白） |
+
+CoreS3のPort B（G9=PULSE、G8=OUT）でも動作します。サンプルのピンを `port_b_pin2` / `port_b_pin1` に変えてください。
+
+> [!IMPORTANT]
+> **対応機種はCoreS3です。** 次の機種では、Grove直結では正しく測れません。
+> - **Core2のPort A（G32/G33）**: 本体の基板上に、I2C用の外付けプルアップ抵抗（5.1kΩで3.3Vへ。M5Stack公式のCore2回路図V1.0の「EXT.I2C PULLUP」R59・R60）があります。そのためOUTが約2.75Vに固定され、Rsが実際より大幅に低く出ます。ESP32の内蔵プルアップを無効にしても変わらず、ソフトウェアでは解除できません。
+> - **BasicのPort A（G21/G22）**: ADCに対応していないピンです。
 
 > [!NOTE]
-> Port AはM5Stackでは本来I2C用端子ですが、本ユニットではGPIO直結用として使用しています。
+> Port AはM5Stackでは本来I2C用端子ですが、CoreS3ではGPIO直結用として使用できます。
 
 ### センサー抵抗（Rs）の計算式
 
@@ -56,10 +63,15 @@ Rs = (Vc − Vout) / Vout × R1   [kΩ]   （Vc = 3.0V, R1 = 10kΩ、いずれ�
 ```
 
 ```cpp
-int raw = analogRead(OUT_PIN);
-float voltage = raw / 4095.0f * 3.3f;
+float voltage = analogReadMilliVolts(OUT_PIN) / 1000.0f;
 float rs_kohm = (3.0f - voltage) / voltage * 10.0f;
 ```
+
+---
+
+### 使い始めの注意
+
+初めて使うとき、または長く通電しなかった場合は、Rsが低い値（数kΩ）から始まり、数分〜20分かけてゆっくり上昇して安定します（秋月電子の資料より）。安定してから再起動すると、正しい基準値（R0）で測定できます。
 
 ---
 
